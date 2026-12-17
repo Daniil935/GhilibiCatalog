@@ -70,4 +70,5 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     // DataStore
     implementation(libs.androidx.datastore.preferences)
+    implementation("io.coil-kt:coil-compose:2.7.0")
 }
