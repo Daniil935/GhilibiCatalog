@@ -70,5 +70,5 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     // DataStore
     implementation(libs.androidx.datastore.preferences)
-    implementation("androidx.exifinterface:exifinterface:1.4.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 }

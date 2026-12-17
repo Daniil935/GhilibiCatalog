@@ -58,6 +58,6 @@ class AppContainer(context: Context) {
     }
 
     val profileRepository: ProfileRepository by lazy {
-        ProfileRepositoryImpl(profileDataStore)
+        ProfileRepositoryImpl(profileDataStore, context.applicationContext)
     }
 }

@@ -1,13 +1,11 @@
 package com.practicum.myapplication.ui.screens
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.media.ExifInterface
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,22 +19,21 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.practicum.myapplication.viewmodel.ProfileViewModel
-import android.graphics.Matrix
 
 @Composable
 fun ProfileScreen(
@@ -45,7 +42,25 @@ fun ProfileScreen(
 ) {
     val viewModel: ProfileViewModel = viewModel(factory = viewModelFactory)
     val profile by viewModel.profile.collectAsState()
+    val downloadState by viewModel.downloadState.collectAsState()
     val context = LocalContext.current
+
+    LaunchedEffect(downloadState.downloadedUri) {
+        val downloadedUri = downloadState.downloadedUri ?: return@LaunchedEffect
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(downloadedUri), "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            viewModel.showDownloadError("Портфолио скачано, но на устройстве нет приложения для открытия PDF.")
+        } catch (_: SecurityException) {
+            viewModel.showDownloadError("Портфолио скачано, но не удалось получить доступ к PDF-файлу.")
+        } catch (_: Exception) {
+            viewModel.showDownloadError("Портфолио скачано, но не удалось открыть PDF.")
+        }
+    }
 
     Scaffold { innerPadding ->
         Column(
@@ -63,13 +78,10 @@ fun ProfileScreen(
             )
 
             Spacer(modifier = Modifier.size(24.dp))
-
             ProfileAvatar(
-                context = context,
                 avatarUri = profile.avatarUri,
                 modifier = Modifier.size(132.dp)
             )
-
             Spacer(modifier = Modifier.size(16.dp))
 
             Text(
@@ -77,7 +89,6 @@ fun ProfileScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-
             Spacer(modifier = Modifier.size(20.dp))
 
             Card(
@@ -96,9 +107,7 @@ fun ProfileScreen(
                         text = profile.favoriteFilm.ifBlank { "Не указан" },
                         style = MaterialTheme.typography.bodyLarge
                     )
-
                     Spacer(modifier = Modifier.size(12.dp))
-
                     Text(
                         text = "Любимый режиссёр",
                         style = MaterialTheme.typography.labelLarge,
@@ -112,21 +121,38 @@ fun ProfileScreen(
             }
 
             Spacer(modifier = Modifier.size(24.dp))
-
-            Button(
-                onClick = onEditClick,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Button(onClick = onEditClick, modifier = Modifier.fillMaxWidth()) {
                 Text("Редактировать профиль")
             }
 
             Button(
-                onClick = { viewModel.downloadPortfolio(context) },
-                enabled = profile.portfolioUrl.startsWith("https://") ||
-                        profile.portfolioUrl.startsWith("http://"),
+                onClick = { viewModel.downloadPortfolio() },
+                enabled = !downloadState.isDownloading && profile.portfolioUrl.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Портфолио (скачать PDF)")
+                Text(if (downloadState.isDownloading) "Загрузка..." else "Скачать портфолио (PDF)")
+            }
+
+            downloadState.error?.let { error ->
+                Text(
+                    text = error,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            if (downloadState.downloadedUri != null && downloadState.error == null) {
+                Text(
+                    text = "Портфолио скачано. Открываем PDF...",
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            if (downloadState.error != null || downloadState.downloadedUri != null) {
+                TextButton(onClick = { viewModel.clearDownloadState() }) {
+                    Text("Скрыть сообщение")
+                }
             }
         }
     }
@@ -134,87 +160,23 @@ fun ProfileScreen(
 
 @Composable
 internal fun ProfileAvatar(
-    context: Context,
     avatarUri: String,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = remember(avatarUri) {
-        if (avatarUri.isBlank()) {
-            null
-        } else {
-            runCatching {
-                val uri = Uri.parse(avatarUri)
-
-                val originalBitmap = context.contentResolver
-                    .openInputStream(uri)
-                    .use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
-
-                if (originalBitmap != null) {
-                    val orientation = context.contentResolver
-                        .openInputStream(uri)
-                        .use { stream ->
-                            if (stream != null) {
-                                when (
-                                    ExifInterface(stream).getAttributeInt(
-                                        ExifInterface.TAG_ORIENTATION,
-                                        ExifInterface.ORIENTATION_NORMAL
-                                    )
-                                ) {
-                                    ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                                    ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                                    ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                                    else -> 0
-                                }
-                            } else {
-                                0
-                            }
-                        }
-
-                    if (orientation != 0) {
-                        val matrix = Matrix().apply {
-                            postRotate(orientation.toFloat())
-                        }
-
-                        Bitmap.createBitmap(
-                            originalBitmap,
-                            0,
-                            0,
-                            originalBitmap.width,
-                            originalBitmap.height,
-                            matrix,
-                            true
-                        ).asImageBitmap()
-                    } else {
-                        originalBitmap.asImageBitmap()
-                    }
-                } else {
-                    null
-                }
-            }.getOrNull()
-        }
-    }
-
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
+    if (avatarUri.isNotBlank()) {
+        AsyncImage(
+            model = avatarUri,
             contentDescription = "Фотография профиля",
-            modifier = modifier.clip(CircleShape),
-            contentScale = ContentScale.Crop
+            modifier = modifier.clip(CircleShape)
         )
     } else {
-        Column(
+        Box(
             modifier = modifier
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "👤",
-                style = MaterialTheme.typography.displayMedium
-            )
+            Text("👤", style = MaterialTheme.typography.displayMedium)
         }
     }
 }

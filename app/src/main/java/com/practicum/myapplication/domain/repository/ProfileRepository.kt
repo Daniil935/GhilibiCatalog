@@ -5,6 +5,6 @@ import kotlinx.coroutines.flow.Flow
 
 interface ProfileRepository {
     val profile: Flow<UserProfile>
-
     suspend fun saveProfile(profile: UserProfile)
+    suspend fun downloadPortfolio(url: String): String
 }

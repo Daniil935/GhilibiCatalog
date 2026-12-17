@@ -1,12 +1,13 @@
 package com.practicum.myapplication.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,15 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,10 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.practicum.myapplication.domain.model.UserProfile
 import com.practicum.myapplication.viewmodel.ProfileViewModel
 import java.io.File
 
@@ -47,24 +47,12 @@ fun EditProfileScreen(
     onBackClick: () -> Unit
 ) {
     val viewModel: ProfileViewModel = viewModel(factory = viewModelFactory)
-    val profile by viewModel.profile.collectAsState()
+    val draft by viewModel.draft.collectAsState()
+    val draftReady by viewModel.draftReady.collectAsState()
     val context = LocalContext.current
 
-    var fullName by rememberSaveable { mutableStateOf("") }
-    var avatarUri by rememberSaveable { mutableStateOf("") }
-    var portfolioUrl by rememberSaveable { mutableStateOf("") }
-    var favoriteFilm by rememberSaveable { mutableStateOf("") }
-    var favoriteDirector by rememberSaveable { mutableStateOf("") }
     var showPhotoDialog by remember { mutableStateOf(false) }
-    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
-
-    LaunchedEffect(profile) {
-        fullName = profile.fullName
-        avatarUri = profile.avatarUri
-        portfolioUrl = profile.portfolioUrl
-        favoriteFilm = profile.favoriteFilm
-        favoriteDirector = profile.favoriteDirector
-    }
+    var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -76,42 +64,42 @@ fun EditProfileScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            avatarUri = uri.toString()
+            viewModel.updateAvatarUri(uri.toString())
         }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success) {
-            avatarUri = cameraUri?.toString().orEmpty()
-        }
+        if (success) viewModel.updateAvatarUri(cameraUri?.toString().orEmpty())
     }
 
     if (showPhotoDialog) {
-        AlertDialog(
-            onDismissRequest = { showPhotoDialog = false },
-            title = { Text("Изменить фотографию") },
-            text = { Text("Выбери источник фотографии") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showPhotoDialog = false
-                        galleryLauncher.launch(arrayOf("image/*"))
-                    }
+        Dialog(onDismissRequest = { showPhotoDialog = false }) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Галерея")
-                }
-            },
-            dismissButton = {
-                Column {
-                    TextButton(
+                    Text("Изменить фотографию", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Выбери источник фотографии")
+                    Spacer(Modifier.size(16.dp))
+                    Button(
+                        onClick = {
+                            showPhotoDialog = false
+                            galleryLauncher.launch(arrayOf("image/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Выбрать из галереи") }
+                    Button(
                         onClick = {
                             showPhotoDialog = false
                             val photoFile = File.createTempFile(
-                                "profile_photo_",
-                                ".jpg",
-                                context.cacheDir
+                                "profile_photo_", ".jpg", context.cacheDir
                             )
                             val uri = FileProvider.getUriForFile(
                                 context,
@@ -120,16 +108,15 @@ fun EditProfileScreen(
                             )
                             cameraUri = uri
                             cameraLauncher.launch(uri)
-                        }
-                    ) {
-                        Text("Камера")
-                    }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Сделать фото") }
                     TextButton(onClick = { showPhotoDialog = false }) {
                         Text("Отмена")
                     }
                 }
             }
-        )
+        }
     }
 
     Scaffold { innerPadding ->
@@ -146,78 +133,54 @@ fun EditProfileScreen(
                 text = "Редактирование профиля",
                 style = MaterialTheme.typography.headlineSmall
             )
-
-            Spacer(modifier = Modifier.padding(8.dp))
+            Spacer(modifier = Modifier.size(16.dp))
 
             ProfileAvatar(
-                context = context,
-                avatarUri = avatarUri,
+                avatarUri = draft.avatarUri,
                 modifier = Modifier
-                    .padding(8.dp)
                     .size(132.dp)
                     .clickable { showPhotoDialog = true }
             )
-
             TextButton(onClick = { showPhotoDialog = true }) {
                 Text("Изменить фотографию")
             }
 
             OutlinedTextField(
-                value = fullName,
-                onValueChange = { fullName = it },
+                value = draft.fullName,
+                onValueChange = viewModel::updateFullName,
                 label = { Text("ФИО") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-
             OutlinedTextField(
-                value = favoriteFilm,
-                onValueChange = { favoriteFilm = it },
+                value = draft.favoriteFilm,
+                onValueChange = viewModel::updateFavoriteFilm,
                 label = { Text("Любимый фильм Studio Ghibli") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-
             OutlinedTextField(
-                value = favoriteDirector,
-                onValueChange = { favoriteDirector = it },
+                value = draft.favoriteDirector,
+                onValueChange = viewModel::updateFavoriteDirector,
                 label = { Text("Любимый режиссёр") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-
             OutlinedTextField(
-                value = portfolioUrl,
-                onValueChange = { portfolioUrl = it },
+                value = draft.portfolioUrl,
+                onValueChange = viewModel::updatePortfolioUrl,
                 label = { Text("Ссылка на PDF-портфолио") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
 
-            Spacer(modifier = Modifier.padding(8.dp))
-
+            Spacer(modifier = Modifier.size(16.dp))
             Button(
-                onClick = {
-                    viewModel.saveProfile(
-                        UserProfile(
-                            fullName = fullName.trim(),
-                            avatarUri = avatarUri,
-                            portfolioUrl = portfolioUrl.trim(),
-                            favoriteFilm = favoriteFilm.trim(),
-                            favoriteDirector = favoriteDirector.trim()
-                        )
-                    )
-                    onDone()
-                },
+                onClick = { viewModel.saveDraft(onDone) },
+                enabled = draftReady,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Готово")
-            }
-
-            TextButton(
-                onClick = onBackClick,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            ) { Text("Готово") }
+            TextButton(onClick = onBackClick, modifier = Modifier.fillMaxWidth()) {
                 Text("Назад без сохранения")
             }
         }
